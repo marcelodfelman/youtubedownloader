@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Video Downloader</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background-color: white;
+            padding: 2rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 500px;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 1.5rem;
+        }
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        input[type="text"], textarea {
+            padding: 0.75rem;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 1rem;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 100px;
+        }
+        button {
+            padding: 0.75rem;
+            background-color: #ff0000;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #cc0000;
+        }
+        .result {
+            margin-top: 2rem;
+            border-top: 1px solid #eee;
+            padding-top: 1rem;
+        }
+        .video-card {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .video-card img {
+            width: 100%;
+            border-radius: 4px;
+        }
+        .video-info h3 {
+            margin: 0 0 0.5rem 0;
+            font-size: 1.1rem;
+        }
+        .download-btn {
+            display: inline-block;
+            text-align: center;
+            background-color: #28a745;
+            color: white;
+            text-decoration: none;
+            padding: 0.75rem;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .download-btn:hover {
+            background-color: #218838;
+        }
+        .error {
+            color: #dc3545;
+            background-color: #f8d7da;
+            padding: 0.75rem;
+            border-radius: 4px;
+            margin-bottom: 1rem;
+        }
+        .progress-container {
+            display: none;
+            margin-top: 2rem;
+            border-top: 1px solid #eee;
+            padding-top: 1rem;
+        }
+        .progress-bar {
+            width: 100%;
+            background-color: #f0f0f0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 0.5rem;
+        }
+        .progress-fill {
+            height: 20px;
+            background-color: #28a745;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        .progress-text {
+            text-align: center;
+            font-size: 0.9rem;
+            color: #666;
+        }
+        .download-all-btn {
+            display: block;
+            width: 100%;
+            text-align: center;
+            background-color: #007bff;
+            color: white;
+            padding: 1rem;
+            border: none;
+            border-radius: 4px;
+            font-size: 1.1rem;
+            cursor: pointer;
+            margin-bottom: 2rem;
+        }
+        .download-all-btn:hover {
+            background-color: #0056b3;
+        }
+        .download-all-btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        .filename-input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 1rem;
+            margin-bottom: 1rem;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>YouTube Downloader</h1>
+        
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="error">{{ message }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST">
+            <textarea name="url" placeholder="Paste YouTube URLs here (one per line)..." required></textarea>
+            <button type="submit">Get Videos</button>
+        </form>
+
+        {% if video_infos %}
+        <div class="result">
+            <input type="text" id="customFilename" class="filename-input" placeholder="Enter custom filename (optional)">
+            <button id="downloadAllBtn" class="download-all-btn">Download All Videos</button>
+            
+            <div id="progressContainer" class="progress-container">
+                <div class="progress-bar">
+                    <div id="progressFill" class="progress-fill"></div>
+                </div>
+                <div id="progressText" class="progress-text">Preparing download...</div>
+            </div>
+
+            {% for video in video_infos %}
+            <div class="video-card" style="margin-bottom: 2rem; border-bottom: 1px solid #eee; padding-bottom: 1rem;">
+                <img src="{{ video.thumbnail }}" alt="Thumbnail">
+                <div class="video-info">
+                    <h3>{{ video.title }}</h3>
+                    <p>Duration: {{ video.duration }}</p>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <script>
+            const videoUrls = {{ video_infos | map(attribute='original_url') | list | tojson }};
+
+            document.getElementById('downloadAllBtn').addEventListener('click', async function() {
+                const btn = this;
+                const customFilename = document.getElementById('customFilename').value.trim();
+                const progressContainer = document.getElementById('progressContainer');
+                const progressFill = document.getElementById('progressFill');
+                const progressText = document.getElementById('progressText');
+
+                btn.disabled = true;
+                progressContainer.style.display = 'block';
+
+                try {
+                    const response = await fetch('/start_download', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ 
+                            urls: videoUrls,
+                            custom_filename: customFilename
+                        })
+                    });
+                    
+                    const data = await response.json();
+                    if (data.error) {
+                        alert(data.error);
+                        btn.disabled = false;
+                        return;
+                    }
+
+                    const taskId = data.task_id;
+                    
+                    const pollInterval = setInterval(async () => {
+                        const statusRes = await fetch(`/progress/${taskId}`);
+                        const statusData = await statusRes.json();
+
+                        if (statusData.status === 'downloading' || statusData.status === 'starting') {
+                            progressFill.style.width = `${statusData.percent}%`;
+                            progressText.textContent = `${statusData.message} (${statusData.percent.toFixed(1)}%) - Speed: ${statusData.speed || 'N/A'} - ETA: ${statusData.eta || 'N/A'}`;
+                        } else if (statusData.status === 'completed') {
+                            clearInterval(pollInterval);
+                            progressFill.style.width = '100%';
+                            progressText.textContent = 'Download complete! Starting file download...';
+                            window.location.href = `/get_file/${statusData.filename}`;
+                            btn.disabled = false;
+                        } else if (statusData.status === 'error') {
+                            clearInterval(pollInterval);
+                            progressFill.style.backgroundColor = '#dc3545';
+                            progressText.textContent = `Error: ${statusData.message}`;
+                            btn.disabled = false;
+                        }
+                    }, 1000);
+
+                } catch (e) {
+                    console.error(e);
+                    alert('An error occurred starting the download');
+                    btn.disabled = false;
+                }
+            });
+        </script>
+        {% endif %}
+    </div>
+</body>
+</html>
